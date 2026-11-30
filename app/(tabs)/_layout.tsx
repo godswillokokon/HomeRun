@@ -1,8 +1,23 @@
-import { Tabs } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { Redirect, Tabs } from 'expo-router';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useAuth } from '@/auth/AuthContext';
 import { colors, typography } from '@/theme';
 
 export default function TabsLayout() {
+  const { user, initializing } = useAuth();
+
+  if (initializing) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.textPrimary} />
+      </View>
+    );
+  }
+
+  if (!user) {
+    return <Redirect href="/login" />;
+  }
+
   return (
     <Tabs
       screenOptions={{
@@ -34,5 +49,11 @@ const styles = StyleSheet.create({
   tabLabel: {
     ...typography.label,
     fontSize: 12,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
   },
 });
