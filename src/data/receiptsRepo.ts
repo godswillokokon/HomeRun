@@ -4,11 +4,11 @@ import {
   getDoc,
   getDocs,
   query,
-  setDoc,
   where,
 } from 'firebase/firestore';
 import { localDateString, nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
+import { writeThrough } from '@/sync';
 import type { Receipt, ReceiptLine } from '@/types/models';
 import { receiptsPath } from './paths';
 
@@ -65,7 +65,7 @@ export async function createReceipt(
     purchasedAt?: number;
     localDate?: string;
   },
-): Promise<Receipt> {
+): Promise<{ receipt: Receipt; sync: 'written' | 'queued' }> {
   const ts = nowMs();
   const purchasedAt = input.purchasedAt ?? ts;
   const localDate = input.localDate ?? localDateString(new Date(purchasedAt));
@@ -84,20 +84,18 @@ export async function createReceipt(
     updatedAt: ts,
   };
   const { id, ...rest } = receipt;
-  await setDoc(ref, rest);
-  return receipt;
+  const sync = await writeThrough(uid, 'receipts', id, rest);
+  return { receipt, sync };
 }
 
-export async function upsertReceipt(uid: string, receipt: Receipt): Promise<void> {
-  const ref = doc(getFirebaseDb(), receiptsPath(uid), receipt.id);
+export async function upsertReceipt(
+  uid: string,
+  receipt: Receipt,
+): Promise<'written' | 'queued'> {
   const { id, ...rest } = receipt;
-  await setDoc(
-    ref,
-    {
-      ...rest,
-      grandTotalKobo: rest.lines.reduce((sum, line) => sum + line.lineTotalKobo, 0),
-      updatedAt: nowMs(),
-    },
-    { merge: true },
-  );
+  return writeThrough(uid, 'receipts', id, {
+    ...rest,
+    grandTotalKobo: rest.lines.reduce((sum, line) => sum + line.lineTotalKobo, 0),
+    updatedAt: nowMs(),
+  });
 }

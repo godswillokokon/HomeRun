@@ -11,16 +11,19 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { createItem, listCategories, listItems } from '@/data';
 import { nairaToKobo } from '@/lib/money';
+import { useSync } from '@/sync';
 import type { Category, Item } from '@/types/models';
 import { colors, spacing, typography } from '@/theme';
 
 export default function MoreScreen() {
   const { user, signOut } = useAuth();
+  const { online, pendingCount, flushing, refresh } = useSync();
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastSync, setLastSync] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!user?.uid) {
@@ -29,18 +32,20 @@ export default function MoreScreen() {
     setLoading(true);
     setError(null);
     try {
+      await refresh();
       const [nextCategories, nextItems] = await Promise.all([
         listCategories(user.uid),
         listItems(user.uid),
       ]);
       setCategories(nextCategories);
       setItems(nextItems);
+      setLastSync(new Date().toLocaleTimeString());
     } catch {
       setError('Could not load data from Firestore.');
     } finally {
       setLoading(false);
     }
-  }, [user?.uid]);
+  }, [user?.uid, refresh]);
 
   useEffect(() => {
     reload();
@@ -55,8 +60,8 @@ export default function MoreScreen() {
     try {
       const groceries =
         categories.find((c) => c.name === 'Groceries') ?? categories[0];
-      await createItem(user.uid, {
-        name: 'Fuel for car',
+      const { sync } = await createItem(user.uid, {
+        name: `Fuel ${Date.now().toString().slice(-4)}`,
         categoryId: groceries.id,
         categoryName: groceries.name,
         isStaple: true,
@@ -64,7 +69,10 @@ export default function MoreScreen() {
         lastQty: 20,
         lastUnit: 'liters',
       });
-      await reload();
+      setLastSync(sync === 'queued' ? 'Queued offline' : 'Saved');
+      if (sync === 'written') {
+        await reload();
+      }
     } catch {
       setError('Could not create sample item.');
     } finally {
@@ -75,7 +83,7 @@ export default function MoreScreen() {
   return (
     <Screen>
       <Text style={styles.title}>More</Text>
-      <Text style={styles.subtitle}>Data check for Firestore seed + items.</Text>
+      <Text style={styles.subtitle}>Sync, seed data, and account.</Text>
 
       <View style={styles.row}>
         <Text style={styles.rowTitle}>Signed in</Text>
@@ -83,6 +91,22 @@ export default function MoreScreen() {
           {user?.email ?? '—'}
         </Text>
       </View>
+      <View style={styles.row}>
+        <Text style={styles.rowTitle}>Network</Text>
+        <Text style={styles.rowMeta}>{online ? 'Online' : 'Offline'}</Text>
+      </View>
+      <View style={styles.row}>
+        <Text style={styles.rowTitle}>Pending sync</Text>
+        <Text style={styles.rowMeta}>
+          {flushing ? 'Flushing…' : String(pendingCount)}
+        </Text>
+      </View>
+      {lastSync ? (
+        <View style={styles.row}>
+          <Text style={styles.rowTitle}>Last action</Text>
+          <Text style={styles.rowMeta}>{lastSync}</Text>
+        </View>
+      ) : null}
 
       {loading ? (
         <ActivityIndicator color={colors.textPrimary} style={styles.loader} />
@@ -107,9 +131,12 @@ export default function MoreScreen() {
             ))
           )}
 
-          <Pressable onPress={reload} style={styles.linkWrap}>
-            <Text style={styles.link}>Reload</Text>
-          </Pressable>
+          <PrimaryButton
+            label={flushing ? 'Refreshing…' : 'Refresh'}
+            onPress={reload}
+            disabled={flushing}
+            style={styles.action}
+          />
 
           <PrimaryButton
             label={busy ? 'Adding…' : 'Add sample item'}
@@ -122,7 +149,9 @@ export default function MoreScreen() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <PrimaryButton label="Sign out" onPress={() => signOut()} style={styles.signOut} />
+      <Pressable onPress={() => signOut()} style={styles.linkWrap}>
+        <Text style={styles.link}>Sign out</Text>
+      </Pressable>
     </Screen>
   );
 }
@@ -170,13 +199,6 @@ const styles = StyleSheet.create({
   loader: {
     marginTop: spacing.xl,
   },
-  linkWrap: {
-    marginTop: spacing.lg,
-  },
-  link: {
-    ...typography.label,
-    color: colors.accent,
-  },
   action: {
     marginTop: spacing.lg,
   },
@@ -185,7 +207,12 @@ const styles = StyleSheet.create({
     color: colors.danger,
     marginTop: spacing.lg,
   },
-  signOut: {
+  linkWrap: {
     marginTop: spacing.xxl,
+    alignItems: 'center',
+  },
+  link: {
+    ...typography.label,
+    color: colors.danger,
   },
 });

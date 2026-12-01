@@ -1,12 +1,7 @@
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-} from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
+import { writeThrough } from '@/sync';
 import type { Item, PricePoint } from '@/types/models';
 import { itemsPath } from './paths';
 
@@ -62,7 +57,7 @@ export async function createItem(
     lastQty?: number | null;
     lastUnit?: string | null;
   },
-): Promise<Item> {
+): Promise<{ item: Item; sync: 'written' | 'queued' }> {
   const ts = nowMs();
   const ref = doc(collection(getFirebaseDb(), itemsPath(uid)));
   const item: Item = {
@@ -81,22 +76,20 @@ export async function createItem(
     updatedAt: ts,
   };
   const { id, ...rest } = item;
-  await setDoc(ref, rest);
-  return item;
+  const sync = await writeThrough(uid, 'items', id, rest);
+  return { item, sync };
 }
 
-export async function upsertItem(uid: string, item: Item): Promise<void> {
-  const ref = doc(getFirebaseDb(), itemsPath(uid), item.id);
+export async function upsertItem(
+  uid: string,
+  item: Item,
+): Promise<'written' | 'queued'> {
   const { id, ...rest } = item;
-  await setDoc(
-    ref,
-    {
-      ...rest,
-      priceHistory: rest.priceHistory.slice(0, MAX_PRICE_HISTORY),
-      updatedAt: nowMs(),
-    },
-    { merge: true },
-  );
+  return writeThrough(uid, 'items', id, {
+    ...rest,
+    priceHistory: rest.priceHistory.slice(0, MAX_PRICE_HISTORY),
+    updatedAt: nowMs(),
+  });
 }
 
 export function pushPriceHistory(

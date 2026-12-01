@@ -2,11 +2,11 @@ import {
   collection,
   doc,
   getDocs,
-  setDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
+import { writeThrough } from '@/sync';
 import type { Category } from '@/types/models';
 import { categoriesPath } from './paths';
 
@@ -39,10 +39,12 @@ export async function listCategories(uid: string): Promise<Category[]> {
 export async function upsertCategory(
   uid: string,
   category: Category,
-): Promise<void> {
-  const ref = doc(getFirebaseDb(), categoriesPath(uid), category.id);
+): Promise<'written' | 'queued'> {
   const { id, ...rest } = category;
-  await setDoc(ref, { ...rest, updatedAt: nowMs() }, { merge: true });
+  return writeThrough(uid, 'categories', id, {
+    ...rest,
+    updatedAt: nowMs(),
+  });
 }
 
 export async function ensureSeedCategories(uid: string): Promise<Category[]> {

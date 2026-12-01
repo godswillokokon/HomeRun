@@ -1,6 +1,7 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
+import { writeThrough } from '@/sync';
 import type { Estimate, EstimateLine } from '@/types/models';
 import { estimatePath } from './paths';
 
@@ -27,13 +28,11 @@ export async function getEstimate(uid: string): Promise<Estimate> {
 export async function saveEstimate(
   uid: string,
   lines: EstimateLine[],
-): Promise<Estimate> {
+): Promise<{ estimate: Estimate; sync: 'written' | 'queued' }> {
   const estimate: Estimate = {
     lines,
     updatedAt: nowMs(),
   };
-  await setDoc(doc(getFirebaseDb(), estimatePath(uid)), estimate, {
-    merge: true,
-  });
-  return estimate;
+  const sync = await writeThrough(uid, 'estimate', 'estimate', { ...estimate });
+  return { estimate, sync };
 }
