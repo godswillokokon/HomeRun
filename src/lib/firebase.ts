@@ -7,6 +7,7 @@ import {
   initializeAuth,
   type Persistence,
 } from 'firebase/auth';
+import { Firestore, getFirestore } from 'firebase/firestore';
 
 type ReactNativeAsyncStorage = {
   getItem: (key: string) => Promise<string | null>;
@@ -66,4 +67,14 @@ export function getFirebaseAuth(): Auth {
   }
 
   return auth;
+}
+
+let db: Firestore | null = null;
+
+export function getFirebaseDb(): Firestore {
+  if (db) {
+    return db;
+  }
+  db = getFirestore(getFirebaseApp());
+  return db;
 }

@@ -14,6 +14,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/auth/AuthContext';
+import { DataBootstrap } from '@/auth/DataBootstrap';
 import { colors } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -40,6 +41,7 @@ export default function RootLayout() {
 
   return (
     <AuthProvider>
+      <DataBootstrap />
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
