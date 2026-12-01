@@ -6,6 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { router } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
@@ -83,7 +84,7 @@ export default function MoreScreen() {
   return (
     <Screen>
       <Text style={styles.title}>More</Text>
-      <Text style={styles.subtitle}>Sync, seed data, and account.</Text>
+      <Text style={styles.subtitle}>Sync, categories, and account.</Text>
 
       <View style={styles.row}>
         <Text style={styles.rowTitle}>Signed in</Text>
@@ -108,22 +109,25 @@ export default function MoreScreen() {
         </View>
       ) : null}
 
+      <Pressable
+        style={styles.row}
+        onPress={() => router.push('/categories')}
+      >
+        <Text style={styles.rowTitle}>Categories</Text>
+        <Text style={styles.rowMeta}>
+          {loading ? '…' : `${categories.length} ›`}
+        </Text>
+      </Pressable>
+
       {loading ? (
         <ActivityIndicator color={colors.textPrimary} style={styles.loader} />
       ) : (
         <>
-          <Text style={styles.section}>Categories ({categories.length})</Text>
-          {categories.map((category) => (
-            <View key={category.id} style={styles.row}>
-              <Text style={styles.rowTitle}>{category.name}</Text>
-            </View>
-          ))}
-
           <Text style={styles.section}>Items ({items.length})</Text>
           {items.length === 0 ? (
             <Text style={styles.empty}>No items yet</Text>
           ) : (
-            items.map((item) => (
+            items.slice(0, 5).map((item) => (
               <View key={item.id} style={styles.row}>
                 <Text style={styles.rowTitle}>{item.name}</Text>
                 <Text style={styles.rowMeta}>{item.categoryName}</Text>

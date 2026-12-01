@@ -1,6 +1,6 @@
-import { loadOutbox, replaceOutbox, type OutboxEntry } from './outbox';
+import { deleteWithLww, writeWithLww } from './lww';
 import { isOnline, isRetryableWriteError } from './network';
-import { writeWithLww } from './lww';
+import { loadOutbox, replaceOutbox, type OutboxEntry } from './outbox';
 
 export async function flushOutbox(uid: string): Promise<{
   applied: number;
@@ -24,14 +24,24 @@ export async function flushOutbox(uid: string): Promise<{
   let applied = 0;
   let skipped = 0;
 
-  for (const entry of mine) {
+  for (let i = 0; i < mine.length; i += 1) {
+    const entry = mine[i];
     try {
-      const result = await writeWithLww(
-        entry.uid,
-        entry.kind,
-        entry.docId,
-        entry.payload,
-      );
+      const result =
+        entry.action === 'delete'
+          ? await deleteWithLww(
+              entry.uid,
+              entry.kind,
+              entry.docId,
+              entry.updatedAt,
+            )
+          : await writeWithLww(
+              entry.uid,
+              entry.kind,
+              entry.docId,
+              entry.payload,
+            );
+
       if (result === 'applied') {
         applied += 1;
       } else {
@@ -39,8 +49,7 @@ export async function flushOutbox(uid: string): Promise<{
       }
     } catch (error) {
       if (isRetryableWriteError(error) || !(await isOnline())) {
-        kept.push(entry);
-        kept.push(...mine.slice(mine.indexOf(entry) + 1));
+        kept.push(...mine.slice(i));
         break;
       }
       throw error;

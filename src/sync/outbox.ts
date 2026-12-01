@@ -1,12 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export type OutboxKind = 'categories' | 'items' | 'receipts' | 'estimate';
+export type OutboxAction = 'upsert' | 'delete';
 
 export type OutboxEntry = {
   id: string;
   uid: string;
   kind: OutboxKind;
   docId: string;
+  action: OutboxAction;
   payload: Record<string, unknown>;
   updatedAt: number;
   enqueuedAt: number;
@@ -36,7 +38,13 @@ export async function loadOutbox(): Promise<OutboxEntry[]> {
   }
   try {
     const parsed = JSON.parse(raw) as OutboxEntry[];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.map((entry) => ({
+      ...entry,
+      action: entry.action ?? 'upsert',
+    }));
   } catch {
     return [];
   }
@@ -48,12 +56,16 @@ async function saveOutbox(entries: OutboxEntry[]): Promise<void> {
 }
 
 export async function enqueueOutbox(
-  entry: Omit<OutboxEntry, 'id' | 'enqueuedAt'> & { enqueuedAt?: number },
+  entry: Omit<OutboxEntry, 'id' | 'enqueuedAt' | 'action'> & {
+    action?: OutboxAction;
+    enqueuedAt?: number;
+  },
 ): Promise<OutboxEntry> {
   const entries = await loadOutbox();
   const next: OutboxEntry = {
     ...entry,
-    id: `${entry.kind}:${entry.docId}:${entry.updatedAt}`,
+    action: entry.action ?? 'upsert',
+    id: `${entry.kind}:${entry.docId}:${entry.updatedAt}:${entry.action ?? 'upsert'}`,
     enqueuedAt: entry.enqueuedAt ?? Date.now(),
   };
 

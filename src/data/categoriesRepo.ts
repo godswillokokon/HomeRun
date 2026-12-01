@@ -1,13 +1,9 @@
-import {
-  collection,
-  doc,
-  getDocs,
-  writeBatch,
-} from 'firebase/firestore';
+import { collection, doc, getDocs, writeBatch } from 'firebase/firestore';
 import { nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
-import { writeThrough } from '@/sync';
+import { deleteThrough, writeThrough } from '@/sync';
 import type { Category } from '@/types/models';
+import { listItems, upsertItem } from './itemsRepo';
 import { categoriesPath } from './paths';
 
 const SEED_NAMES = [
@@ -36,6 +32,24 @@ export async function listCategories(uid: string): Promise<Category[]> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export async function createCategory(
+  uid: string,
+  input: { name: string; subLabel?: string | null },
+): Promise<{ category: Category; sync: 'written' | 'queued' }> {
+  const ts = nowMs();
+  const ref = doc(collection(getFirebaseDb(), categoriesPath(uid)));
+  const category: Category = {
+    id: ref.id,
+    name: input.name.trim(),
+    subLabel: input.subLabel?.trim() ? input.subLabel.trim() : null,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+  const { id, ...rest } = category;
+  const sync = await writeThrough(uid, 'categories', id, rest);
+  return { category, sync };
+}
+
 export async function upsertCategory(
   uid: string,
   category: Category,
@@ -43,8 +57,49 @@ export async function upsertCategory(
   const { id, ...rest } = category;
   return writeThrough(uid, 'categories', id, {
     ...rest,
+    name: rest.name.trim(),
+    subLabel: rest.subLabel?.trim() ? rest.subLabel.trim() : null,
     updatedAt: nowMs(),
   });
+}
+
+export type DeleteCategoryMode =
+  | { mode: 'reassign'; targetCategoryId: string }
+  | { mode: 'keep-names' };
+
+export async function deleteCategory(
+  uid: string,
+  categoryId: string,
+  options: DeleteCategoryMode,
+): Promise<'written' | 'queued'> {
+  const categories = await listCategories(uid);
+  const target = categories.find((c) => c.id === categoryId);
+  if (!target) {
+    return 'written';
+  }
+
+  const items = await listItems(uid);
+  const linked = items.filter((item) => item.categoryId === categoryId);
+
+  if (options.mode === 'reassign') {
+    const destination = categories.find((c) => c.id === options.targetCategoryId);
+    if (!destination) {
+      throw new Error('Target category not found');
+    }
+    if (destination.id === categoryId) {
+      throw new Error('Cannot reassign to the same category');
+    }
+
+    for (const item of linked) {
+      await upsertItem(uid, {
+        ...item,
+        categoryId: destination.id,
+        categoryName: destination.name,
+      });
+    }
+  }
+
+  return deleteThrough(uid, 'categories', categoryId, nowMs());
 }
 
 export async function ensureSeedCategories(uid: string): Promise<Category[]> {

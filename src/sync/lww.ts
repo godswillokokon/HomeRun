@@ -1,11 +1,11 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { getFirebaseDb } from '@/lib/firebase';
+import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   categoriesPath,
   estimatePath,
   itemsPath,
   receiptsPath,
 } from '@/data/paths';
+import { getFirebaseDb } from '@/lib/firebase';
 import type { OutboxKind } from './outbox';
 
 function resolveRef(uid: string, kind: OutboxKind, docId: string) {
@@ -40,5 +40,27 @@ export async function writeWithLww(
   }
 
   await setDoc(ref, payload, { merge: true });
+  return 'applied';
+}
+
+export async function deleteWithLww(
+  uid: string,
+  kind: OutboxKind,
+  docId: string,
+  updatedAt: number,
+): Promise<'applied' | 'skipped'> {
+  const ref = resolveRef(uid, kind, docId);
+  const snap = await getDoc(ref);
+
+  if (!snap.exists()) {
+    return 'applied';
+  }
+
+  const remoteUpdatedAt = Number(snap.data().updatedAt ?? 0);
+  if (remoteUpdatedAt > updatedAt) {
+    return 'skipped';
+  }
+
+  await deleteDoc(ref);
   return 'applied';
 }
