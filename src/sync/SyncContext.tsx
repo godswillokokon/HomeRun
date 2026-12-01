@@ -5,10 +5,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useAuth } from '@/auth/AuthContext';
+import { withTimeout } from '@/lib/timeout';
 import { flushOutbox } from './flush';
 import {
   loadOutbox,
@@ -26,12 +28,17 @@ type SyncContextValue = {
 };
 
 const SyncContext = createContext<SyncContextValue | null>(null);
+const FLUSH_TIMEOUT_MS = 8000;
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [online, setOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [flushing, setFlushing] = useState(false);
+  const flushingRef = useRef(false);
+  const uidRef = useRef(user?.uid);
+
+  uidRef.current = user?.uid;
 
   const refreshPending = useCallback(async (uid: string | undefined) => {
     const entries = await loadOutbox();
@@ -41,17 +48,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const flush = useCallback(async () => {
-    if (!user?.uid) {
+    const uid = uidRef.current;
+    if (!uid || flushingRef.current) {
       return;
     }
+
+    flushingRef.current = true;
     setFlushing(true);
     try {
-      await flushOutbox(user.uid);
-      await refreshPending(user.uid);
+      await withTimeout(flushOutbox(uid), FLUSH_TIMEOUT_MS, 'Outbox flush');
+      await refreshPending(uid);
+    } catch {
+      await refreshPending(uid);
     } finally {
+      flushingRef.current = false;
       setFlushing(false);
     }
-  }, [user?.uid, refreshPending]);
+  }, [refreshPending]);
 
   const refresh = useCallback(async () => {
     await flush();
@@ -77,14 +90,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (online && user?.uid) {
-      flush();
+      void flush();
     }
   }, [online, user?.uid, flush]);
 
   useEffect(() => {
     const onAppState = (state: AppStateStatus) => {
       if (state === 'active' && user?.uid) {
-        flush();
+        void flush();
       }
     };
     const sub = AppState.addEventListener('change', onAppState);

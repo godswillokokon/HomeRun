@@ -23,10 +23,12 @@ export function subscribeOnline(
 
 export function isRetryableWriteError(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code;
+  const message = String((error as { message?: string } | null)?.message ?? '');
   return (
     code === 'unavailable' ||
     code === 'deadline-exceeded' ||
     code === 'resource-exhausted' ||
-    code === 'cancelled'
+    code === 'cancelled' ||
+    message.includes('timed out')
   );
 }

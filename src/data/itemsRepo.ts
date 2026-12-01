@@ -1,7 +1,7 @@
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
-import { writeThrough } from '@/sync';
+import { deleteThrough, writeThrough } from '@/sync';
 import type { Item, PricePoint } from '@/types/models';
 import { itemsPath } from './paths';
 
@@ -87,9 +87,54 @@ export async function upsertItem(
   const { id, ...rest } = item;
   return writeThrough(uid, 'items', id, {
     ...rest,
+    name: rest.name.trim(),
+    aliases: rest.aliases.map((alias) => alias.trim()).filter(Boolean),
     priceHistory: rest.priceHistory.slice(0, MAX_PRICE_HISTORY),
     updatedAt: nowMs(),
   });
+}
+
+export type DeleteItemMode =
+  | { mode: 'merge-into'; targetItemId: string }
+  | { mode: 'keep-names' };
+
+export async function deleteItem(
+  uid: string,
+  itemId: string,
+  options: DeleteItemMode,
+): Promise<'written' | 'queued'> {
+  const items = await listItems(uid);
+  const source = items.find((item) => item.id === itemId);
+  if (!source) {
+    return 'written';
+  }
+
+  if (options.mode === 'merge-into') {
+    const target = items.find((item) => item.id === options.targetItemId);
+    if (!target) {
+      throw new Error('Target item not found');
+    }
+    if (target.id === source.id) {
+      throw new Error('Cannot merge into the same item');
+    }
+
+    const aliasSet = new Set(
+      [...target.aliases, source.name, ...source.aliases]
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .filter(
+          (value) => value.toLowerCase() !== target.name.trim().toLowerCase(),
+        ),
+    );
+
+    await upsertItem(uid, {
+      ...target,
+      aliases: Array.from(aliasSet),
+      isStaple: target.isStaple || source.isStaple,
+    });
+  }
+
+  return deleteThrough(uid, 'items', itemId, nowMs());
 }
 
 export function pushPriceHistory(

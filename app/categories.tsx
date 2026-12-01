@@ -19,6 +19,7 @@ import {
   listCategories,
   upsertCategory,
 } from '@/data';
+import { withTimeout } from '@/lib/timeout';
 import { useSync } from '@/sync';
 import type { Category } from '@/types/models';
 import { colors, radii, spacing, typography } from '@/theme';
@@ -52,10 +53,13 @@ export default function CategoriesScreen() {
     setLoading(true);
     setError(null);
     try {
-      await refresh();
-      setCategories(await listCategories(user.uid));
-    } catch {
-      setError('Could not load categories.');
+      void refresh();
+      setCategories(
+        await withTimeout(listCategories(user.uid), 8000, 'Load categories'),
+      );
+    } catch (e) {
+      setError(`Could not load categories: ${(e as Error).message}`);
+      setCategories([]);
     } finally {
       setLoading(false);
     }

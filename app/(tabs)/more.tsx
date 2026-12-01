@@ -12,13 +12,14 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
 import { createItem, listCategories, listItems } from '@/data';
 import { nairaToKobo } from '@/lib/money';
+import { withTimeout } from '@/lib/timeout';
 import { useSync } from '@/sync';
 import type { Category, Item } from '@/types/models';
 import { colors, spacing, typography } from '@/theme';
 
 export default function MoreScreen() {
   const { user, signOut } = useAuth();
-  const { online, pendingCount, flushing, refresh } = useSync();
+  const { online, pendingCount, flushing, flush } = useSync();
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,21 +33,22 @@ export default function MoreScreen() {
     }
     setLoading(true);
     setError(null);
+    void flush();
     try {
-      await refresh();
-      const [nextCategories, nextItems] = await Promise.all([
-        listCategories(user.uid),
-        listItems(user.uid),
-      ]);
+      const [nextCategories, nextItems] = await withTimeout(
+        Promise.all([listCategories(user.uid), listItems(user.uid)]),
+        10000,
+        'Load More data',
+      );
       setCategories(nextCategories);
       setItems(nextItems);
       setLastSync(new Date().toLocaleTimeString());
-    } catch {
-      setError('Could not load data from Firestore.');
+    } catch (e) {
+      setError(`Could not load: ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
-  }, [user?.uid, refresh]);
+  }, [user?.uid, flush]);
 
   useEffect(() => {
     reload();
@@ -118,38 +120,30 @@ export default function MoreScreen() {
           {loading ? '…' : `${categories.length} ›`}
         </Text>
       </Pressable>
+      <Pressable style={styles.row} onPress={() => router.push('/items')}>
+        <Text style={styles.rowTitle}>Items</Text>
+        <Text style={styles.rowMeta}>
+          {loading ? '…' : `${items.length} ›`}
+        </Text>
+      </Pressable>
 
       {loading ? (
         <ActivityIndicator color={colors.textPrimary} style={styles.loader} />
-      ) : (
-        <>
-          <Text style={styles.section}>Items ({items.length})</Text>
-          {items.length === 0 ? (
-            <Text style={styles.empty}>No items yet</Text>
-          ) : (
-            items.slice(0, 5).map((item) => (
-              <View key={item.id} style={styles.row}>
-                <Text style={styles.rowTitle}>{item.name}</Text>
-                <Text style={styles.rowMeta}>{item.categoryName}</Text>
-              </View>
-            ))
-          )}
+      ) : null}
 
-          <PrimaryButton
-            label={flushing ? 'Refreshing…' : 'Refresh'}
-            onPress={reload}
-            disabled={flushing}
-            style={styles.action}
-          />
+      <PrimaryButton
+        label={loading ? 'Loading…' : 'Refresh'}
+        onPress={reload}
+        disabled={loading}
+        style={styles.action}
+      />
 
-          <PrimaryButton
-            label={busy ? 'Adding…' : 'Add sample item'}
-            onPress={addSampleItem}
-            disabled={busy || categories.length === 0}
-            style={styles.action}
-          />
-        </>
-      )}
+      <PrimaryButton
+        label={busy ? 'Adding…' : 'Add sample item'}
+        onPress={addSampleItem}
+        disabled={busy || loading || categories.length === 0}
+        style={styles.action}
+      />
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -171,12 +165,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     marginBottom: spacing.xl,
   },
-  section: {
-    ...typography.section,
-    color: colors.textTertiary,
-    marginTop: spacing.xl,
-    marginBottom: spacing.md,
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -195,10 +183,6 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     flexShrink: 1,
     textAlign: 'right',
-  },
-  empty: {
-    ...typography.caption,
-    color: colors.textTertiary,
   },
   loader: {
     marginTop: spacing.xl,

@@ -6,7 +6,10 @@ import {
   receiptsPath,
 } from '@/data/paths';
 import { getFirebaseDb } from '@/lib/firebase';
+import { withTimeout } from '@/lib/timeout';
 import type { OutboxKind } from './outbox';
+
+const OP_TIMEOUT_MS = 6000;
 
 function resolveRef(uid: string, kind: OutboxKind, docId: string) {
   const db = getFirebaseDb();
@@ -30,7 +33,7 @@ export async function writeWithLww(
 ): Promise<'applied' | 'skipped'> {
   const updatedAt = Number(payload.updatedAt ?? 0);
   const ref = resolveRef(uid, kind, docId);
-  const snap = await getDoc(ref);
+  const snap = await withTimeout(getDoc(ref), OP_TIMEOUT_MS, 'Firestore get');
 
   if (snap.exists()) {
     const remoteUpdatedAt = Number(snap.data().updatedAt ?? 0);
@@ -39,7 +42,11 @@ export async function writeWithLww(
     }
   }
 
-  await setDoc(ref, payload, { merge: true });
+  await withTimeout(
+    setDoc(ref, payload, { merge: true }),
+    OP_TIMEOUT_MS,
+    'Firestore set',
+  );
   return 'applied';
 }
 
@@ -50,7 +57,7 @@ export async function deleteWithLww(
   updatedAt: number,
 ): Promise<'applied' | 'skipped'> {
   const ref = resolveRef(uid, kind, docId);
-  const snap = await getDoc(ref);
+  const snap = await withTimeout(getDoc(ref), OP_TIMEOUT_MS, 'Firestore get');
 
   if (!snap.exists()) {
     return 'applied';
@@ -61,6 +68,6 @@ export async function deleteWithLww(
     return 'skipped';
   }
 
-  await deleteDoc(ref);
+  await withTimeout(deleteDoc(ref), OP_TIMEOUT_MS, 'Firestore delete');
   return 'applied';
 }

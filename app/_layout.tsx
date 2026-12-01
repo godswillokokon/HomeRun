@@ -55,6 +55,7 @@ export default function RootLayout() {
           <Stack.Screen name="login" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="categories" />
+          <Stack.Screen name="items" />
         </Stack>
       </SyncProvider>
     </AuthProvider>
