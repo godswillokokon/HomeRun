@@ -1,6 +1,7 @@
 import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   categoriesPath,
+  dismissalsPath,
   estimatePath,
   itemsPath,
   receiptsPath,
@@ -22,6 +23,8 @@ function resolveRef(uid: string, kind: OutboxKind, docId: string) {
       return doc(db, itemsPath(uid), docId);
     case 'receipts':
       return doc(db, receiptsPath(uid), docId);
+    case 'duplicateDismissals':
+      return doc(db, dismissalsPath(uid), docId);
   }
 }
 

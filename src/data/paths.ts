@@ -17,3 +17,7 @@ export function receiptsPath(uid: string) {
 export function estimatePath(uid: string) {
   return `${userRoot(uid)}/meta/estimate`;
 }
+
+export function dismissalsPath(uid: string) {
+  return `${userRoot(uid)}/duplicateDismissals`;
+}

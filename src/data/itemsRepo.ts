@@ -3,7 +3,10 @@ import { nowMs } from '@/lib/dates';
 import { getFirebaseDb } from '@/lib/firebase';
 import { deleteThrough, writeThrough } from '@/sync';
 import type { Item, PricePoint } from '@/types/models';
+import { getEstimate, saveEstimate } from './estimateRepo';
+import { mergeItemFields } from './itemMerge';
 import { itemsPath } from './paths';
+import { listReceipts, upsertReceipt } from './receiptsRepo';
 
 const MAX_PRICE_HISTORY = 5;
 
@@ -94,47 +97,84 @@ export async function upsertItem(
   });
 }
 
-export type DeleteItemMode =
-  | { mode: 'merge-into'; targetItemId: string }
-  | { mode: 'keep-names' };
-
 export async function deleteItem(
   uid: string,
   itemId: string,
-  options: DeleteItemMode,
 ): Promise<'written' | 'queued'> {
-  const items = await listItems(uid);
-  const source = items.find((item) => item.id === itemId);
-  if (!source) {
-    return 'written';
-  }
+  return deleteThrough(uid, 'items', itemId, nowMs());
+}
 
-  if (options.mode === 'merge-into') {
-    const target = items.find((item) => item.id === options.targetItemId);
-    if (!target) {
-      throw new Error('Target item not found');
+async function repointReceipts(
+  uid: string,
+  sourceId: string,
+  survivorId: string,
+): Promise<void> {
+  const receipts = await listReceipts(uid);
+  for (const receipt of receipts) {
+    if (!receipt.lines.some((line) => line.itemId === sourceId)) {
+      continue;
     }
-    if (target.id === source.id) {
-      throw new Error('Cannot merge into the same item');
-    }
-
-    const aliasSet = new Set(
-      [...target.aliases, source.name, ...source.aliases]
-        .map((value) => value.trim())
-        .filter(Boolean)
-        .filter(
-          (value) => value.toLowerCase() !== target.name.trim().toLowerCase(),
-        ),
-    );
-
-    await upsertItem(uid, {
-      ...target,
-      aliases: Array.from(aliasSet),
-      isStaple: target.isStaple || source.isStaple,
+    await upsertReceipt(uid, {
+      ...receipt,
+      lines: receipt.lines.map((line) =>
+        line.itemId === sourceId ? { ...line, itemId: survivorId } : line,
+      ),
     });
   }
+}
 
-  return deleteThrough(uid, 'items', itemId, nowMs());
+async function repointEstimate(
+  uid: string,
+  sourceId: string,
+  survivor: Item,
+): Promise<void> {
+  const estimate = await getEstimate(uid);
+  if (!estimate.lines.some((line) => line.itemId === sourceId)) {
+    return;
+  }
+  const survivorInEstimate = estimate.lines.some(
+    (line) => line.itemId === survivor.id,
+  );
+  const lines = estimate.lines.flatMap((line) => {
+    if (line.itemId !== sourceId) {
+      return [line];
+    }
+    if (survivorInEstimate) {
+      return [];
+    }
+    return [
+      {
+        ...line,
+        itemId: survivor.id,
+        name: survivor.name,
+        categoryId: survivor.categoryId,
+        categoryName: survivor.categoryName,
+      },
+    ];
+  });
+  await saveEstimate(uid, lines);
+}
+
+export async function mergeItems(
+  uid: string,
+  sourceId: string,
+  survivorId: string,
+): Promise<'written' | 'queued'> {
+  if (sourceId === survivorId) {
+    throw new Error('Cannot merge an item into itself');
+  }
+  const items = await listItems(uid);
+  const source = items.find((item) => item.id === sourceId);
+  const survivor = items.find((item) => item.id === survivorId);
+  if (!source || !survivor) {
+    throw new Error('Item not found');
+  }
+
+  const merged = mergeItemFields(survivor, source, nowMs());
+  await upsertItem(uid, merged);
+  await repointReceipts(uid, sourceId, survivor.id);
+  await repointEstimate(uid, sourceId, merged);
+  return deleteThrough(uid, 'items', sourceId, nowMs());
 }
 
 export function pushPriceHistory(

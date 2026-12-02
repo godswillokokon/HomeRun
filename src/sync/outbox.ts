@@ -1,6 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type OutboxKind = 'categories' | 'items' | 'receipts' | 'estimate';
+export type OutboxKind =
+  | 'categories'
+  | 'items'
+  | 'receipts'
+  | 'estimate'
+  | 'duplicateDismissals';
 export type OutboxAction = 'upsert' | 'delete';
 
 export type OutboxEntry = {

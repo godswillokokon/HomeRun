@@ -8,16 +8,23 @@ export {
 } from './categoriesRepo';
 export type { DeleteCategoryMode } from './categoriesRepo';
 export { getEstimate, saveEstimate } from './estimateRepo';
-export { suggestItemMatches } from './itemMatch';
+export { dismissDuplicatePair, listDuplicateDismissals } from './dismissalsRepo';
+export type { DuplicatePair } from './itemMatch';
+export {
+  findDuplicatePairs,
+  pairKey,
+  suggestItemMatches,
+} from './itemMatch';
+export { mergeItemFields } from './itemMerge';
 export {
   createItem,
   deleteItem,
   getItem,
   listItems,
+  mergeItems,
   pushPriceHistory,
   upsertItem,
 } from './itemsRepo';
-export type { DeleteItemMode } from './itemsRepo';
 export {
   createReceipt,
   findReceiptByLocalDate,

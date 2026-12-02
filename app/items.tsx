@@ -17,8 +17,14 @@ import { TextLink } from '@/components/TextLink';
 import {
   createItem,
   deleteItem,
+  dismissDuplicatePair,
+  findDuplicatePairs,
   listCategories,
+  listDuplicateDismissals,
   listItems,
+  mergeItemFields,
+  mergeItems,
+  pairKey,
   suggestItemMatches,
   upsertItem,
 } from '@/data';
@@ -37,6 +43,16 @@ type DeleteState = {
   step: 'choose' | 'merge';
 } | null;
 
+type MergeState = {
+  first: Item;
+  second: Item | null;
+  keepId: string | null;
+} | null;
+
+function defaultSurvivor(a: Item, b: Item): Item {
+  return (b.lastBoughtAt ?? -1) > (a.lastBoughtAt ?? -1) ? b : a;
+}
+
 export default function ItemsScreen() {
   const { user } = useAuth();
   const { refresh } = useSync();
@@ -47,6 +63,8 @@ export default function ItemsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<EditorState>(null);
   const [deleteState, setDeleteState] = useState<DeleteState>(null);
+  const [mergeState, setMergeState] = useState<MergeState>(null);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
   const [name, setName] = useState('');
   const [aliasesText, setAliasesText] = useState('');
@@ -62,13 +80,18 @@ export default function ItemsScreen() {
     setError(null);
     try {
       void refresh();
-      const [nextItems, nextCategories] = await withTimeout(
-        Promise.all([listItems(user.uid), listCategories(user.uid)]),
+      const [nextItems, nextCategories, nextDismissed] = await withTimeout(
+        Promise.all([
+          listItems(user.uid),
+          listCategories(user.uid),
+          listDuplicateDismissals(user.uid),
+        ]),
         10000,
         'Load items',
       );
       setItems(nextItems);
       setCategories(nextCategories);
+      setDismissed(nextDismissed);
     } catch (e) {
       setError(`Could not load items: ${(e as Error).message}`);
       setItems([]);
@@ -95,6 +118,32 @@ export default function ItemsScreen() {
     }
     return items.filter((item) => item.id !== deleteState.item.id);
   }, [items, deleteState]);
+
+  const sortedItems = useMemo(
+    () =>
+      [...items].sort(
+        (a, b) => b.createdAt - a.createdAt || a.name.localeCompare(b.name),
+      ),
+    [items],
+  );
+
+  const duplicatePairs = useMemo(
+    () => findDuplicatePairs(items, { dismissed }),
+    [items, dismissed],
+  );
+
+  const fusePreview = useMemo(() => {
+    if (!mergeState?.second || !mergeState.keepId) {
+      return null;
+    }
+    const survivor =
+      mergeState.keepId === mergeState.first.id
+        ? mergeState.first
+        : mergeState.second;
+    const loser =
+      survivor.id === mergeState.first.id ? mergeState.second : mergeState.first;
+    return { survivor, merged: mergeItemFields(survivor, loser, 0), loser };
+  }, [mergeState]);
 
   function openCreate() {
     setName('');
@@ -182,7 +231,7 @@ export default function ItemsScreen() {
     setBusy(true);
     setError(null);
     try {
-      await deleteItem(user.uid, deleteState.item.id, { mode: 'keep-names' });
+      await deleteItem(user.uid, deleteState.item.id);
       setDeleteState(null);
       await reload();
     } catch {
@@ -199,14 +248,67 @@ export default function ItemsScreen() {
     setBusy(true);
     setError(null);
     try {
-      await deleteItem(user.uid, deleteState.item.id, {
-        mode: 'merge-into',
-        targetItemId,
-      });
+      await mergeItems(user.uid, deleteState.item.id, targetItemId);
       setDeleteState(null);
       await reload();
-    } catch {
-      setError('Could not merge and delete.');
+    } catch (e) {
+      setError(`Could not merge: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function notDuplicate(first: Item, second: Item) {
+    if (!user?.uid) {
+      return;
+    }
+    const key = pairKey(first.id, second.id);
+    setDismissed((prev) => new Set(prev).add(key));
+    try {
+      await dismissDuplicatePair(user.uid, first.id, second.id);
+    } catch (e) {
+      setDismissed((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      setError(`Could not save: ${(e as Error).message}`);
+    }
+  }
+
+  function openMerge(first: Item, second: Item | null = null) {
+    setMergeState({
+      first,
+      second,
+      keepId: second ? defaultSurvivor(first, second).id : null,
+    });
+  }
+
+  function pickMergeSecond(item: Item) {
+    if (!mergeState) {
+      return;
+    }
+    setMergeState({
+      first: mergeState.first,
+      second: item,
+      keepId: defaultSurvivor(mergeState.first, item).id,
+    });
+  }
+
+  async function confirmFuse() {
+    if (!user?.uid || !mergeState?.second || !mergeState.keepId) {
+      return;
+    }
+    const { first, second, keepId } = mergeState;
+    const sourceId = keepId === first.id ? second.id : first.id;
+    setBusy(true);
+    setError(null);
+    try {
+      await mergeItems(user.uid, sourceId, keepId);
+      setMergeState(null);
+      await reload();
+    } catch (e) {
+      setError(`Could not merge: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -228,10 +330,39 @@ export default function ItemsScreen() {
         <Text style={styles.empty}>Create a category before adding items.</Text>
       ) : null}
 
+      {!loading && duplicatePairs.length > 0 ? (
+        <View style={styles.duplicateBox}>
+          <Text style={styles.suggestLabel}>Possible duplicates</Text>
+          {duplicatePairs.map((pair) => (
+            <View key={`${pair.first.id}-${pair.second.id}`} style={styles.duplicateRow}>
+              <View style={styles.rowText}>
+                <Text style={styles.rowTitle}>
+                  {pair.first.name} · {pair.second.name}
+                </Text>
+                <Text style={styles.rowMeta}>
+                  {pair.first.categoryName} · {pair.second.categoryName}
+                </Text>
+              </View>
+              <View style={styles.rowActions}>
+                <TextLink
+                  label="Review"
+                  onPress={() => openMerge(pair.first, pair.second)}
+                />
+                <TextLink
+                  label="Not a duplicate"
+                  tone="secondary"
+                  onPress={() => notDuplicate(pair.first, pair.second)}
+                />
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       {loading ? (
         <ActivityIndicator color={colors.textPrimary} style={styles.loader} />
       ) : (
-        items.map((item) => (
+        sortedItems.map((item) => (
           <View key={item.id} style={styles.row}>
             <View style={styles.rowText}>
               <Text style={styles.rowTitle}>{item.name}</Text>
@@ -245,6 +376,7 @@ export default function ItemsScreen() {
             </View>
             <View style={styles.rowActions}>
               <TextLink label="Edit" onPress={() => openEdit(item)} />
+              <TextLink label="Merge" onPress={() => openMerge(item)} />
               <TextLink
                 label="Delete"
                 tone="danger"
@@ -417,6 +549,120 @@ export default function ItemsScreen() {
           </View>
         </View>
       </Modal>
+      <Modal visible={mergeState != null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Merge items</Text>
+            {mergeState && !mergeState.second ? (
+              <>
+                <Text style={styles.modalBody}>
+                  Pick the item to merge {mergeState.first.name} with.
+                </Text>
+                {items
+                  .filter((item) => item.id !== mergeState.first.id)
+                  .map((item) => (
+                    <Pressable
+                      key={item.id}
+                      style={styles.targetRow}
+                      onPress={() => pickMergeSecond(item)}
+                    >
+                      <Text style={styles.rowTitle}>{item.name}</Text>
+                      <Text style={styles.rowMeta}>{item.categoryName}</Text>
+                    </Pressable>
+                  ))}
+                <Pressable
+                  onPress={() => setMergeState(null)}
+                  style={styles.modalCancel}
+                >
+                  <Text style={styles.cancelText}>Cancel</Text>
+                </Pressable>
+              </>
+            ) : null}
+
+            {mergeState?.second && fusePreview ? (
+              <>
+                <Text style={styles.fieldLabel}>Keep which name?</Text>
+                {[mergeState.first, mergeState.second].map((item) => {
+                  const selected = mergeState.keepId === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() =>
+                        setMergeState({ ...mergeState, keepId: item.id })
+                      }
+                      style={[
+                        styles.mergeOption,
+                        selected && styles.mergeOptionSelected,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.rowTitle,
+                          selected && styles.chipTextSelected,
+                        ]}
+                      >
+                        {item.name}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.rowMeta,
+                          selected && styles.chipTextSelected,
+                        ]}
+                      >
+                        {item.categoryName} · {item.priceHistory.length} price
+                        {item.priceHistory.length === 1 ? '' : 's'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+
+                <View style={styles.previewBox}>
+                  <Text style={styles.previewLabel}>Result</Text>
+                  <Text style={styles.rowTitle}>{fusePreview.survivor.name}</Text>
+                  <Text style={styles.rowMeta}>
+                    Aliases:{' '}
+                    {fusePreview.merged.aliases.length > 0
+                      ? fusePreview.merged.aliases.join(', ')
+                      : 'none'}
+                  </Text>
+                  <Text style={styles.rowMeta}>
+                    Staple: {fusePreview.merged.isStaple ? 'yes' : 'no'} · Price
+                    points: {fusePreview.merged.priceHistory.length}
+                  </Text>
+                  <Text style={styles.rowMeta}>
+                    {fusePreview.loser.name} becomes an alias and its receipts
+                    move to {fusePreview.survivor.name}.
+                  </Text>
+                </View>
+
+                <PrimaryButton
+                  label={busy ? 'Merging…' : 'Merge'}
+                  onPress={confirmFuse}
+                  disabled={busy}
+                  style={styles.modalAction}
+                />
+                <TextLink
+                  label="Change item"
+                  tone="secondary"
+                  onPress={() =>
+                    setMergeState({
+                      first: mergeState.first,
+                      second: null,
+                      keepId: null,
+                    })
+                  }
+                />
+                <Pressable
+                  onPress={() => setMergeState(null)}
+                  style={styles.modalCancel}
+                >
+                  <Text style={styles.cancelText}>Cancel</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -554,5 +800,40 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
+  },
+  duplicateBox: {
+    marginBottom: spacing.xl,
+    gap: spacing.sm,
+  },
+  duplicateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  mergeOption: {
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+    padding: spacing.lg,
+    marginBottom: spacing.sm,
+    gap: 2,
+  },
+  mergeOptionSelected: {
+    backgroundColor: colors.textPrimary,
+    borderColor: colors.textPrimary,
+  },
+  previewBox: {
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    marginVertical: spacing.lg,
+    gap: spacing.xs,
+  },
+  previewLabel: {
+    ...typography.section,
+    color: colors.textTertiary,
   },
 });
