@@ -18,10 +18,12 @@ import { DataBootstrap } from '@/auth/DataBootstrap';
 import { SyncProvider } from '@/sync';
 import { colors } from '@/theme';
 
+export { ErrorBoundary } from 'expo-router';
+
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     DMSans_400Regular,
     DMSans_500Medium,
     DMSans_600SemiBold,
@@ -31,12 +33,12 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    if (loaded) {
+    if (loaded || fontError) {
       SplashScreen.hideAsync().catch(() => undefined);
     }
-  }, [loaded]);
+  }, [loaded, fontError]);
 
-  if (!loaded) {
+  if (!loaded && !fontError) {
     return null;
   }
 

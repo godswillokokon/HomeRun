@@ -9,7 +9,10 @@
     "scheme": "homerun",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.homerun.expenses"
+      "bundleIdentifier": "com.homerun.expenses",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {

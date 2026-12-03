@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import { router } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
-import { listCategories, listItems } from '@/data';
+import { listCategories, listItems, purgeUserData } from '@/data';
 import { withTimeout } from '@/lib/timeout';
 import { useSync } from '@/sync';
 import type { Category, Item } from '@/types/models';
@@ -22,6 +23,7 @@ export default function MoreScreen() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
+  const [purging, setPurging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
 
@@ -51,6 +53,36 @@ export default function MoreScreen() {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  function confirmPurge() {
+    if (!user?.uid || purging) {
+      return;
+    }
+    Alert.alert(
+      'Reset all data?',
+      'This deletes all items, receipts, estimates, and custom categories on this account, leaving only the default categories. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset',
+          style: 'destructive',
+          onPress: async () => {
+            setPurging(true);
+            setError(null);
+            try {
+              await purgeUserData(user.uid);
+              await reload();
+              setLastSync('Account reset');
+            } catch (e) {
+              setError(`Could not reset: ${(e as Error).message}`);
+            } finally {
+              setPurging(false);
+            }
+          },
+        },
+      ],
+    );
+  }
 
   return (
     <Screen>
@@ -108,6 +140,16 @@ export default function MoreScreen() {
       />
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <Pressable
+        onPress={confirmPurge}
+        disabled={purging || loading}
+        style={styles.linkWrap}
+      >
+        <Text style={styles.link}>
+          {purging ? 'Resetting data…' : 'Reset account data'}
+        </Text>
+      </Pressable>
 
       <Pressable onPress={() => signOut()} style={styles.linkWrap}>
         <Text style={styles.link}>Sign out</Text>
