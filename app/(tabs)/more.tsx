@@ -10,8 +10,7 @@ import { router } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { Screen } from '@/components/Screen';
-import { createItem, listCategories, listItems } from '@/data';
-import { nairaToKobo } from '@/lib/money';
+import { listCategories, listItems } from '@/data';
 import { withTimeout } from '@/lib/timeout';
 import { useSync } from '@/sync';
 import type { Category, Item } from '@/types/models';
@@ -23,7 +22,6 @@ export default function MoreScreen() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
 
@@ -53,35 +51,6 @@ export default function MoreScreen() {
   useEffect(() => {
     reload();
   }, [reload]);
-
-  async function addSampleItem() {
-    if (!user?.uid || categories.length === 0) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const groceries =
-        categories.find((c) => c.name === 'Groceries') ?? categories[0];
-      const { sync } = await createItem(user.uid, {
-        name: `Fuel ${Date.now().toString().slice(-4)}`,
-        categoryId: groceries.id,
-        categoryName: groceries.name,
-        isStaple: true,
-        lastUnitPriceKobo: nairaToKobo(1350),
-        lastQty: 20,
-        lastUnit: 'liters',
-      });
-      setLastSync(sync === 'queued' ? 'Queued offline' : 'Saved');
-      if (sync === 'written') {
-        await reload();
-      }
-    } catch {
-      setError('Could not create sample item.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <Screen>
@@ -135,13 +104,6 @@ export default function MoreScreen() {
         label={loading ? 'Loading…' : 'Refresh'}
         onPress={reload}
         disabled={loading}
-        style={styles.action}
-      />
-
-      <PrimaryButton
-        label={busy ? 'Adding…' : 'Add sample item'}
-        onPress={addSampleItem}
-        disabled={busy || loading || categories.length === 0}
         style={styles.action}
       />
 

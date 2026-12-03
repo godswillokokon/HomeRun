@@ -31,6 +31,10 @@ const COMMON_UNITS = [
   'sachet',
   'bundle',
   'loaf',
+  'month',
+  'piece',
+  'kWh',
+  'tube',
 ];
 
 let sequence = 0;

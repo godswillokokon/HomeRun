@@ -6,13 +6,10 @@ import { writeThrough } from '@/sync';
 import type { Estimate, EstimateLine, Item, ReceiptLine } from '@/types/models';
 import { pushPriceHistory, upsertItem } from './itemsRepo';
 import { estimatePath } from './paths';
-import {
-  createReceipt,
-  findReceiptByLocalDate,
-  upsertReceipt,
-} from './receiptsRepo';
 
 const EMPTY: Estimate = { lines: [], updatedAt: 0 };
+
+export const ESTIMATE_RECEIPT_ID = 'estimate';
 
 function mapEstimate(data: Record<string, unknown> | undefined): Estimate {
   if (!data) {
@@ -46,12 +43,13 @@ export async function saveEstimate(
 
 export type CommitEstimateResult = {
   receiptId: string;
-  updatedExisting: boolean;
   lineCount: number;
   totalKobo: number;
   sync: 'written' | 'queued';
 };
 
+// Estimate Save writes only to its own fixed receipt document. Basket receipts
+// use auto IDs, so they are never touched here.
 export async function commitEstimate(
   uid: string,
   lines: EstimateLine[],
@@ -83,33 +81,17 @@ export async function commitEstimate(
   });
 
   const totalKobo = receiptLines.reduce((sum, l) => sum + l.lineTotalKobo, 0);
-  const existing = await findReceiptByLocalDate(uid, today).catch(() => null);
 
-  let receiptId: string;
-  let updatedExisting = false;
-
-  if (existing) {
-    updatedExisting = true;
-    receiptId = existing.id;
-    const rSync = await upsertReceipt(uid, {
-      ...existing,
-      purchasedAt: ts,
-      lines: receiptLines,
-      grandTotalKobo: totalKobo,
-    });
-    if (rSync === 'queued') {
-      sync = 'queued';
-    }
-  } else {
-    const created = await createReceipt(uid, {
-      lines: receiptLines,
-      purchasedAt: ts,
-      localDate: today,
-    });
-    receiptId = created.receipt.id;
-    if (created.sync === 'queued') {
-      sync = 'queued';
-    }
+  const rSync = await writeThrough(uid, 'receipts', ESTIMATE_RECEIPT_ID, {
+    localDate: today,
+    purchasedAt: ts,
+    lines: receiptLines,
+    grandTotalKobo: totalKobo,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  if (rSync === 'queued') {
+    sync = 'queued';
   }
 
   for (const line of lines) {
@@ -135,8 +117,7 @@ export async function commitEstimate(
   }
 
   return {
-    receiptId,
-    updatedExisting,
+    receiptId: ESTIMATE_RECEIPT_ID,
     lineCount: receiptLines.length,
     totalKobo,
     sync,

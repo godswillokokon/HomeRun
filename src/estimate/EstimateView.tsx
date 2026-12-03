@@ -194,9 +194,7 @@ export function EstimateView() {
             Saved {lastSaved.lineCount}{' '}
             {lastSaved.lineCount === 1 ? 'item' : 'items'} ·{' '}
             {formatKobo(lastSaved.totalKobo)} ·{' '}
-            {lastSaved.updatedExisting
-              ? "updated today's receipt"
-              : "created today's receipt"}
+            saved to the estimate receipt
             {lastSaved.sync === 'queued' ? ' · waiting to sync' : ''}
           </Text>
         </View>
