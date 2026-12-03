@@ -13,9 +13,16 @@ import {
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
+import { PrimaryButton } from '@/components/PrimaryButton';
 import { TextField } from '@/components/TextField';
 import { TextLink } from '@/components/TextLink';
-import { listCategories, listItems } from '@/data';
+import {
+  commitEstimate,
+  getEstimate,
+  listCategories,
+  listItems,
+  type CommitEstimateResult,
+} from '@/data';
 import { nowMs } from '@/lib/dates';
 import { koboToNaira, parsePositiveNumber } from '@/lib/money';
 import { withTimeout } from '@/lib/timeout';
@@ -32,11 +39,13 @@ import {
   daysSince,
   defaultEstimate,
   draftFromItem,
+  draftsFromStoredEstimate,
   grandTotalKobo,
   groupByCategory,
   isStale,
   lineTotalForDraft,
   mergeEstimate,
+  toEstimateLines,
   type EstimateDraftLine,
 } from './logic';
 
@@ -46,10 +55,13 @@ export function EstimateView() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [lines, setLines] = useState<EstimateDraftLine[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastSaved, setLastSaved] = useState<CommitEstimateResult | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const removedIds = useRef<Set<string>>(new Set());
+  const hydrated = useRef(false);
 
   const load = useCallback(async () => {
     if (!user?.uid) {
@@ -58,14 +70,27 @@ export function EstimateView() {
     setLoading(true);
     setError(null);
     try {
-      const [nextItems, nextCategories] = await withTimeout(
-        Promise.all([listItems(user.uid), listCategories(user.uid)]),
+      const [nextItems, nextCategories, stored] = await withTimeout(
+        Promise.all([
+          listItems(user.uid),
+          listCategories(user.uid),
+          getEstimate(user.uid),
+        ]),
         10000,
         'Load estimate',
       );
       setItems(nextItems);
       setCategories(nextCategories);
-      setLines((prev) => mergeEstimate(prev, nextItems, removedIds.current));
+      if (!hydrated.current && stored.lines.length > 0) {
+        hydrated.current = true;
+        const fromStored = draftsFromStoredEstimate(stored.lines, nextItems);
+        setLines(
+          fromStored.length > 0 ? fromStored : defaultEstimate(nextItems),
+        );
+      } else {
+        hydrated.current = true;
+        setLines((prev) => mergeEstimate(prev, nextItems, removedIds.current));
+      }
     } catch (e) {
       setError(`Could not load estimate: ${(e as Error).message}`);
     } finally {
@@ -118,6 +143,29 @@ export function EstimateView() {
   function resetToDefaults() {
     removedIds.current = new Set();
     setLines(defaultEstimate(items));
+    setLastSaved(null);
+  }
+
+  async function handleSave() {
+    if (!user?.uid) {
+      return;
+    }
+    setError(null);
+    const parsed = toEstimateLines(lines);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await commitEstimate(user.uid, parsed.lines, items);
+      setLastSaved(result);
+      await load();
+    } catch (e) {
+      setError(`Could not save estimate: ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (loading && lines.length === 0) {
@@ -135,9 +183,24 @@ export function EstimateView() {
         <Text style={styles.heroLabel}>Projected total</Text>
         <Text style={styles.heroAmount}>{formatKobo(grand)}</Text>
         <Text style={styles.heroMeta}>
-          {lines.length} {lines.length === 1 ? 'item' : 'items'} · not saved yet
+          {lines.length} {lines.length === 1 ? 'item' : 'items'}
+          {lastSaved ? ' · saved' : ''}
         </Text>
       </View>
+
+      {lastSaved ? (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>
+            Saved {lastSaved.lineCount}{' '}
+            {lastSaved.lineCount === 1 ? 'item' : 'items'} ·{' '}
+            {formatKobo(lastSaved.totalKobo)} ·{' '}
+            {lastSaved.updatedExisting
+              ? "updated today's receipt"
+              : "created today's receipt"}
+            {lastSaved.sync === 'queued' ? ' · waiting to sync' : ''}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.actions}>
         <TextLink label="+ Add item" onPress={() => setPickerOpen(true)} />
@@ -269,6 +332,13 @@ export function EstimateView() {
         </View>
       </View>
 
+      <PrimaryButton
+        label={saving ? 'Saving…' : 'Save estimate'}
+        onPress={handleSave}
+        disabled={saving || lines.length === 0}
+        style={styles.saveButton}
+      />
+
       <Modal visible={pickerOpen} animationType="slide" transparent>
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
@@ -354,6 +424,19 @@ const styles = StyleSheet.create({
   heroMeta: {
     ...typography.caption,
     color: colors.textTertiary,
+  },
+  notice: {
+    backgroundColor: colors.accentMuted,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  noticeText: {
+    ...typography.caption,
+    color: colors.accent,
+  },
+  saveButton: {
+    marginTop: spacing.xl,
   },
   error: {
     ...typography.caption,

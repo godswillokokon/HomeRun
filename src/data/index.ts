@@ -8,7 +8,8 @@ export {
   upsertCategory,
 } from './categoriesRepo';
 export type { DeleteCategoryMode } from './categoriesRepo';
-export { getEstimate, saveEstimate } from './estimateRepo';
+export { commitEstimate, getEstimate, saveEstimate } from './estimateRepo';
+export type { CommitEstimateResult } from './estimateRepo';
 export { dismissDuplicatePair, listDuplicateDismissals } from './dismissalsRepo';
 export type { DuplicatePair } from './itemMatch';
 export {

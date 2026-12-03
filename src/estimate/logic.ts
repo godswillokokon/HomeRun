@@ -4,7 +4,7 @@ import {
   nairaToKobo,
   parsePositiveNumber,
 } from '@/lib/money';
-import type { Category, Item } from '@/types/models';
+import type { Category, EstimateLine, Item } from '@/types/models';
 
 export const STALE_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -184,4 +184,66 @@ export function groupByCategory(
 
 export function grandTotalKobo(lines: EstimateDraftLine[]): number {
   return lines.reduce((sum, line) => sum + (lineTotalForDraft(line) ?? 0), 0);
+}
+
+export function draftsFromStoredEstimate(
+  stored: EstimateLine[],
+  items: Item[],
+): EstimateDraftLine[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const result: EstimateDraftLine[] = [];
+  for (const line of stored) {
+    if (!line.included) {
+      continue;
+    }
+    const item = byId.get(line.itemId);
+    if (!item) {
+      continue;
+    }
+    sequence += 1;
+    result.push({
+      key: `est-${sequence}`,
+      itemId: item.id,
+      name: item.name,
+      categoryId: item.categoryId,
+      categoryName: item.categoryName,
+      priceText: String(koboToNaira(line.unitPriceKobo)),
+      qtyText: String(line.qty),
+      unit: line.unit || item.lastUnit || '',
+      lastBoughtAt: item.lastBoughtAt,
+      createdAt: item.createdAt,
+      addedAt: item.createdAt,
+    });
+  }
+  return result;
+}
+
+export function toEstimateLines(
+  lines: EstimateDraftLine[],
+): { ok: true; lines: EstimateLine[] } | { ok: false; error: string } {
+  if (lines.length === 0) {
+    return { ok: false, error: 'Add at least one item before saving.' };
+  }
+  const out: EstimateLine[] = [];
+  for (const line of lines) {
+    const price = parsePositiveNumber(line.priceText);
+    const qty = parsePositiveNumber(line.qtyText);
+    if (price == null || qty == null) {
+      return {
+        ok: false,
+        error: `Enter a valid price and qty for ${line.name}.`,
+      };
+    }
+    out.push({
+      itemId: line.itemId,
+      name: line.name,
+      categoryId: line.categoryId,
+      categoryName: line.categoryName,
+      unitPriceKobo: nairaToKobo(price),
+      qty,
+      unit: line.unit.trim(),
+      included: true,
+    });
+  }
+  return { ok: true, lines: out };
 }
