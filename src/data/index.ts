@@ -4,6 +4,7 @@ export {
   deleteCategory,
   ensureSeedCategories,
   listCategories,
+  mergeCategories,
   upsertCategory,
 } from './categoriesRepo';
 export type { DeleteCategoryMode } from './categoriesRepo';

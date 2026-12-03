@@ -392,6 +392,16 @@ export default function ItemsScreen() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
+      {!loading ? (
+        <View style={styles.bottomAdd}>
+          <TextLink
+            label="+ Add item"
+            onPress={openCreate}
+            style={categories.length === 0 ? styles.disabledLink : undefined}
+          />
+        </View>
+      ) : null}
+
       <Modal visible={editor != null} animationType="slide" transparent>
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
@@ -730,6 +740,9 @@ const styles = StyleSheet.create({
   },
   disabledLink: {
     opacity: 0.4,
+  },
+  bottomAdd: {
+    marginTop: spacing.xl,
   },
   modalBackdrop: {
     flex: 1,

@@ -160,7 +160,9 @@ export function BasketEditor() {
         subLabel: newCatSubLabel.trim() || null,
       });
       setCategories((prev) =>
-        [...prev, category].sort((a, b) => a.name.localeCompare(b.name)),
+        [category, ...prev].sort(
+          (a, b) => b.createdAt - a.createdAt || a.name.localeCompare(b.name),
+        ),
       );
       updateLine(newCatLineKey, { categoryId: category.id });
       setNewCatLineKey(null);
@@ -230,6 +232,8 @@ export function BasketEditor() {
           </Text>
         </View>
       ) : null}
+
+      <TextLink label="+ Add item" onPress={addLine} style={styles.addLink} />
 
       {lines.map((line, index) => {
         const result = parsed[index];

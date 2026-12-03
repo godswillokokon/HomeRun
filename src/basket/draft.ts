@@ -1,4 +1,4 @@
-import { lineTotalKobo, nairaToKobo } from '@/lib/money';
+import { lineTotalKobo, nairaToKobo, parsePositiveNumber } from '@/lib/money';
 import type { BasketLineInput, Category, Item } from '@/types/models';
 
 export type DraftLine = {
@@ -49,15 +49,6 @@ export function newDraftLine(categoryId: string): DraftLine {
   };
 }
 
-function parsePositive(text: string): number | null {
-  const cleaned = text.replace(/[,₦\s]/g, '');
-  if (!cleaned) {
-    return null;
-  }
-  const value = Number(cleaned);
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
 function fail(error: string): ParseResult {
   return { ok: false, error };
 }
@@ -71,11 +62,11 @@ export function parseLine(line: DraftLine, categories: Category[]): ParseResult 
   if (!category) {
     return fail('Pick a category');
   }
-  const price = parsePositive(line.unitPriceText);
+  const price = parsePositiveNumber(line.unitPriceText);
   if (price == null) {
     return fail('Enter a unit price');
   }
-  const qty = parsePositive(line.qtyText);
+  const qty = parsePositiveNumber(line.qtyText);
   if (qty == null) {
     return fail('Enter a quantity');
   }

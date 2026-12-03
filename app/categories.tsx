@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -17,6 +18,7 @@ import {
   createCategory,
   deleteCategory,
   listCategories,
+  mergeCategories,
   upsertCategory,
 } from '@/data';
 import { withTimeout } from '@/lib/timeout';
@@ -45,6 +47,7 @@ export default function CategoriesScreen() {
   const [deleteState, setDeleteState] = useState<DeleteState>(null);
   const [name, setName] = useState('');
   const [subLabel, setSubLabel] = useState('');
+  const [mergeSource, setMergeSource] = useState<Category | null>(null);
 
   const reload = useCallback(async () => {
     if (!user?.uid) {
@@ -75,6 +78,41 @@ export default function CategoriesScreen() {
     }
     return categories.filter((c) => c.id !== deleteState.category.id);
   }, [categories, deleteState]);
+
+  const duplicateNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const category of categories) {
+      const key = category.name.trim().toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return categories
+      .filter((category) => (counts.get(category.name.trim().toLowerCase()) ?? 0) > 1)
+      .map((category) => category.name);
+  }, [categories]);
+
+  const mergeTargets = useMemo(() => {
+    if (!mergeSource) {
+      return [];
+    }
+    return categories.filter((c) => c.id !== mergeSource.id);
+  }, [categories, mergeSource]);
+
+  async function confirmMerge(targetId: string) {
+    if (!user?.uid || !mergeSource) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await mergeCategories(user.uid, mergeSource.id, targetId);
+      setMergeSource(null);
+      await reload();
+    } catch (e) {
+      setError(`Could not merge: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function openCreate() {
     setName('');
@@ -169,6 +207,15 @@ export default function CategoriesScreen() {
         <TextLink label="Add" onPress={openCreate} />
       </View>
 
+      {!loading && duplicateNames.length > 0 ? (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>
+            Duplicate names: {Array.from(new Set(duplicateNames)).join(', ')}.
+            Merge them so each category appears once.
+          </Text>
+        </View>
+      ) : null}
+
       {loading ? (
         <ActivityIndicator color={colors.textPrimary} style={styles.loader} />
       ) : (
@@ -183,6 +230,11 @@ export default function CategoriesScreen() {
             <View style={styles.rowActions}>
               <TextLink label="Edit" onPress={() => openEdit(category)} />
               <TextLink
+                label="Merge"
+                tone="secondary"
+                onPress={() => setMergeSource(category)}
+              />
+              <TextLink
                 label="Delete"
                 tone="danger"
                 onPress={() =>
@@ -195,6 +247,12 @@ export default function CategoriesScreen() {
       )}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      {!loading ? (
+        <View style={styles.bottomAdd}>
+          <TextLink label="+ Add category" onPress={openCreate} />
+        </View>
+      ) : null}
 
       <Modal visible={editor != null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -286,6 +344,41 @@ export default function CategoriesScreen() {
           </View>
         </View>
       </Modal>
+
+      <Modal visible={mergeSource != null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <ScrollView
+            style={styles.modalCard}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.modalTitle}>Merge into</Text>
+            <Text style={styles.modalBody}>
+              Items, receipt lines and the estimate on {mergeSource?.name} move
+              to the category you pick, then {mergeSource?.name} is removed.
+            </Text>
+            {mergeTargets.map((target) => (
+              <Pressable
+                key={target.id}
+                style={styles.targetRow}
+                onPress={() => confirmMerge(target.id)}
+                disabled={busy}
+              >
+                <Text style={styles.rowTitle}>{target.name}</Text>
+                {target.subLabel ? (
+                  <Text style={styles.rowMeta}>{target.subLabel}</Text>
+                ) : null}
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={() => setMergeSource(null)}
+              style={styles.modalCancel}
+            >
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -323,10 +416,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.lg,
   },
+  notice: {
+    backgroundColor: colors.accentMuted,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  noticeText: {
+    ...typography.caption,
+    color: colors.accent,
+  },
   error: {
     ...typography.caption,
     color: colors.danger,
     marginTop: spacing.lg,
+  },
+  bottomAdd: {
+    marginTop: spacing.xl,
   },
   modalBackdrop: {
     flex: 1,

@@ -37,7 +37,7 @@ export async function listItems(uid: string): Promise<Item[]> {
   const snap = await getDocs(collection(getFirebaseDb(), itemsPath(uid)));
   return snap.docs
     .map((d) => mapItem(d.id, d.data()))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => b.createdAt - a.createdAt || a.name.localeCompare(b.name));
 }
 
 export async function getItem(uid: string, itemId: string): Promise<Item | null> {
