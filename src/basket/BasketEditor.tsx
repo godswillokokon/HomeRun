@@ -26,6 +26,8 @@ import {
 } from '@/data';
 import { koboToNaira } from '@/lib/money';
 import { withTimeout } from '@/lib/timeout';
+import { captureAndExtractText } from '@/ocr/extract';
+import { parseReceiptLines } from '@/ocr/parseReceipt';
 import type { Category, Item } from '@/types/models';
 import { colors, formatKobo, formatNaira, radii, spacing, typography } from '@/theme';
 import {
@@ -53,6 +55,10 @@ export function BasketEditor() {
   const [newCatSubLabel, setNewCatSubLabel] = useState('');
   const [newCatError, setNewCatError] = useState<string | null>(null);
   const [creatingCat, setCreatingCat] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
 
   const load = useCallback(async () => {
     if (!user?.uid) {
@@ -173,6 +179,47 @@ export function BasketEditor() {
     }
   }
 
+  function applyExtracted(rawLines: string[]) {
+    const defaultCat = categories[0]?.id ?? '';
+    const extracted = parseReceiptLines(rawLines, items, defaultCat);
+    if (extracted.length === 0) {
+      setError('No receipt lines found. Try clearer text or enter manually.');
+      return;
+    }
+    setLines(extracted);
+    setShowErrors(false);
+    setError(null);
+    setScanNotice(
+      `Extracted ${extracted.length} ${extracted.length === 1 ? 'line' : 'lines'} — review and save.`,
+    );
+  }
+
+  async function handleScan(source: 'camera' | 'library') {
+    setScanning(true);
+    setError(null);
+    setScanNotice(null);
+    try {
+      const outcome = await captureAndExtractText(source);
+      if (outcome.ok) {
+        applyExtracted(outcome.lines);
+      } else if (outcome.reason !== 'cancelled' && outcome.message) {
+        setError(outcome.message);
+      }
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  function handlePasteApply() {
+    const text = pasteText.trim();
+    if (!text) {
+      return;
+    }
+    setPasteOpen(false);
+    setPasteText('');
+    applyExtracted(text.split(/\r?\n/));
+  }
+
   async function save() {
     if (!user?.uid) {
       return;
@@ -221,6 +268,31 @@ export function BasketEditor() {
           {lines.length} {lines.length === 1 ? 'line' : 'lines'}
         </Text>
       </View>
+
+      <View style={styles.scanBar}>
+        <Text style={styles.scanLabel}>Scan receipt</Text>
+        <View style={styles.scanActions}>
+          <TextLink
+            label={scanning ? 'Scanning…' : 'Camera'}
+            onPress={() => void handleScan('camera')}
+          />
+          <TextLink
+            label="Photo"
+            onPress={() => void handleScan('library')}
+          />
+          <TextLink
+            label="Paste text"
+            tone="secondary"
+            onPress={() => setPasteOpen(true)}
+          />
+        </View>
+      </View>
+
+      {scanNotice ? (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>{scanNotice}</Text>
+        </View>
+      ) : null}
 
       {lastSaved ? (
         <View style={styles.notice}>
@@ -441,6 +513,39 @@ export function BasketEditor() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <Modal visible={pasteOpen} animationType="slide" transparent>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Paste receipt text</Text>
+            <TextInput
+              multiline
+              numberOfLines={6}
+              placeholder={'Fuel 20 liters 1350\nRice 5kg 1200\n2 x Milk 1500'}
+              placeholderTextColor={colors.textTertiary}
+              value={pasteText}
+              onChangeText={setPasteText}
+              style={styles.pasteInput}
+              textAlignVertical="top"
+              autoFocus
+            />
+            <PrimaryButton
+              label="Extract lines"
+              onPress={handlePasteApply}
+              style={styles.save}
+            />
+            <Pressable
+              onPress={() => setPasteOpen(false)}
+              style={styles.modalCancel}
+            >
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -653,5 +758,32 @@ const styles = StyleSheet.create({
   cancelText: {
     ...typography.label,
     color: colors.textSecondary,
+  },
+  scanBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  scanLabel: {
+    ...typography.label,
+    color: colors.textSecondary,
+  },
+  scanActions: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+  },
+  pasteInput: {
+    ...typography.body,
+    color: colors.textPrimary,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    minHeight: 130,
+    marginBottom: spacing.lg,
   },
 });

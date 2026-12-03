@@ -25,7 +25,14 @@
     },
     "plugins": [
       "expo-router",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "HomeRun uses the camera to read text from receipts. Photos are discarded after reading.",
+          "photosPermission": "HomeRun reads text from receipt photos you choose. Photos are not stored."
+        }
+      ]
     ]
   }
 }
