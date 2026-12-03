@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -390,8 +393,15 @@ export default function ItemsScreen() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Modal visible={editor != null} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            style={styles.modalCard}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             <Text style={styles.modalTitle}>
               {editor?.mode === 'edit' ? 'Edit item' : 'New item'}
             </Text>
@@ -481,13 +491,17 @@ export default function ItemsScreen() {
             >
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={deleteState != null} animationType="fade" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <ScrollView
+            style={styles.modalCard}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             {deleteState?.step === 'choose' ? (
               <>
                 <Text style={styles.modalTitle}>Delete item</Text>
@@ -546,12 +560,16 @@ export default function ItemsScreen() {
                 </Pressable>
               </>
             )}
-          </View>
+          </ScrollView>
         </View>
       </Modal>
       <Modal visible={mergeState != null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <ScrollView
+            style={styles.modalCard}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             <Text style={styles.modalTitle}>Merge items</Text>
             {mergeState && !mergeState.second ? (
               <>
@@ -660,7 +678,7 @@ export default function ItemsScreen() {
                 </Pressable>
               </>
             ) : null}
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </Screen>

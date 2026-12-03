@@ -32,3 +32,5 @@ export {
   listReceipts,
   upsertReceipt,
 } from './receiptsRepo';
+export { saveBasket } from './basketRepo';
+export type { SaveBasketResult } from './basketRepo';

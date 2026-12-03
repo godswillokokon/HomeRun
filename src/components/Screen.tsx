@@ -7,15 +7,22 @@ type ScreenProps = {
   children: ReactNode;
   scroll?: boolean;
   style?: ViewStyle;
+  keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
 };
 
-export function Screen({ children, scroll = true, style }: ScreenProps) {
+export function Screen({
+  children,
+  scroll = true,
+  style,
+  keyboardShouldPersistTaps,
+}: ScreenProps) {
   if (scroll) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScrollView
           contentContainerStyle={[styles.content, style]}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         >
           {children}
         </ScrollView>

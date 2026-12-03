@@ -65,3 +65,14 @@ export type Estimate = {
   lines: EstimateLine[];
   updatedAt: number;
 };
+
+export type BasketLineInput = {
+  name: string;
+  itemId: string | null;
+  categoryId: string;
+  categoryName: string;
+  unitPriceKobo: number;
+  qty: number;
+  unit: string;
+  isStaple: boolean;
+};
